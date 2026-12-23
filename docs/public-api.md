@@ -2,21 +2,22 @@
 
 ## Design Principle
 
-`ionosphere-sentinel` is a pure-Python (`>=3.11`), zero-runtime-dependency library. It has **no** SQLAlchemy, FastAPI, or network client dependencies.
+`ionosphere-sentinel` is a pure-Python (`>=3.11`), zero-runtime-dependency library. Contracts are **pure frozen Python dataclasses** — Sentinel contains **no** SQLAlchemy, FastAPI, Pydantic, or JSON serialization adapters (Radio Atlas owns serialization and persistence mapping).
 
 ## Public Modules & Exports
 
 All stable public symbols are re-exported from the top-level `sentinel` package (`sentinel.__all__`) and remain importable from their dedicated modules:
 
 ### 1. Structured Health Contracts (`sentinel.contracts`)
-- `InstrumentHealth` — frozen record carrying `instrument_id`, `source`, `stage`, UTC timestamps (`checked_at`, `last_observation_at`, `last_success_at`), independent dimensions (`availability`, `freshness`, `integrity`), `attempts`, `latency_ms`, `error_code`, `detail`, `policy_version`, and `reasons`.
-- Independent enums: `Availability`, `Freshness`, `Integrity`, `Coverage`, `QualityLevel`, `ReasonCode`.
+- `InstrumentHealth` — frozen record carrying `instrument_id`, `source`, `stage` (`PipelineStage | str`), UTC timestamps (`checked_at`, `last_observation_at`, `last_success_at`), independent dimensions (`availability`, `freshness`, `integrity`), `attempts`, `latency_ms`, `error_code`, `detail`, `policy_version`, and `reasons`.
+- Independent enums: `Availability`, `Freshness`, `Integrity`, `Coverage`, `QualityLevel`, `PipelineStage`, `ReasonCode`.
 - Temporal utilities: `UtcInterval` (half-open `[start, end)`), `ensure_utc`, `utc_now`, `UtcClock`.
 - Compatibility mapper: `from_legacy_health_result(result, *, checked_at, ...)`.
 
 ### 2. Pure Evaluators (`sentinel.evaluators`)
 - `FreshnessPolicy`, `FreshnessEvaluation`, `evaluate_freshness`
 - `IntegrityEvidence`, `IntegrityEvaluation`, `evaluate_integrity`
+- `HeartbeatPolicy`, `HeartbeatEvaluation`, `evaluate_heartbeat`, `apply_heartbeat_expiry`
 - `compose_instrument_health`
 
 ### 3. Retry & Concurrency (`sentinel.retry`, `sentinel.monitor`)
@@ -31,7 +32,7 @@ All stable public symbols are re-exported from the top-level `sentinel` package 
 
 ### 5. Deterministic Simulation Fixtures (`sentinel.simulation`, compatibility shim `sentinel.feeds`)
 - Synthetic feeds: `SolarWindFeed`, `SunspotFeed`, `IonosondeFeed` (explicitly marked `is_synthetic = True` and never making live network calls).
-- Scripted fault fixtures: `ScriptedOutcome`, `ScriptedHealthChecker`, and scenario builders (`transient_outage_checker`, `persistent_outage_checker`, `timeout_checker`, `unexpected_error_checker`).
+- Scripted fault fixtures: `ScriptedOutcome`, `ScriptedHealthChecker`, `FakeClock`, and scenario builders (`transient_outage_checker`, `persistent_outage_checker`, `timeout_checker`, `stale_observation_checker`, `invalid_evidence_checker`, `unexpected_error_checker`).
 - `sentinel.feeds` re-exports the three synthetic feed classes so all `0.1.0` imports keep working without modification.
 
 ## Mapping Legacy `HealthResult` to `InstrumentHealth`
@@ -44,7 +45,7 @@ legacy = HealthResult(feed="solar-wind", status=Status.HEALTHY, attempts=1, deta
 structured = from_legacy_health_result(
     legacy,
     checked_at=datetime(2026, 12, 23, 18, 0, tzinfo=timezone.utc),
-    source="noaa-swpc-synthetic",
+    source="noaa_swpc",
 )
 # structured.availability == Availability.REACHABLE
 # structured.freshness == Freshness.UNKNOWN  (never inferred from detail string)
