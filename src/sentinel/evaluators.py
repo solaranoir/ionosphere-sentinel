@@ -17,6 +17,7 @@ from sentinel.contracts import (
     Freshness,
     InstrumentHealth,
     Integrity,
+    PipelineStage,
     ReasonCode,
     UtcClock,
     ensure_utc,
@@ -214,11 +215,145 @@ def evaluate_integrity(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class HeartbeatPolicy:
+    """Versioned TTL policy for detecting expired worker/API health assessments."""
+
+    max_heartbeat_age_seconds: float
+    max_future_skew_seconds: float = 0.0
+    policy_version: str = "1.0.0"
+
+    def __post_init__(self) -> None:
+        if (
+            isinstance(self.max_heartbeat_age_seconds, bool)
+            or not isinstance(self.max_heartbeat_age_seconds, (int, float))
+            or not math.isfinite(self.max_heartbeat_age_seconds)
+            or self.max_heartbeat_age_seconds < 0
+        ):
+            raise ValueError("max_heartbeat_age_seconds must be a finite non-negative number")
+        if (
+            isinstance(self.max_future_skew_seconds, bool)
+            or not isinstance(self.max_future_skew_seconds, (int, float))
+            or not math.isfinite(self.max_future_skew_seconds)
+            or self.max_future_skew_seconds < 0
+        ):
+            raise ValueError("max_future_skew_seconds must be a finite non-negative number")
+        if not isinstance(self.policy_version, str) or not self.policy_version.strip():
+            raise ValueError("policy_version must be a non-empty string")
+        object.__setattr__(self, "max_heartbeat_age_seconds", float(self.max_heartbeat_age_seconds))
+        object.__setattr__(self, "max_future_skew_seconds", float(self.max_future_skew_seconds))
+
+
+@dataclass(frozen=True, slots=True)
+class HeartbeatEvaluation:
+    """Result of evaluating whether an assessment's ``checked_at`` heartbeat has expired."""
+
+    expired: bool
+    heartbeat_age_seconds: float
+    reason_code: str
+    detail: str
+    policy_version: str
+    assessed_at: datetime
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "assessed_at", ensure_utc(self.assessed_at, field_name="assessed_at"))
+
+
+def evaluate_heartbeat(
+    checked_at: datetime,
+    policy: HeartbeatPolicy,
+    *,
+    clock: UtcClock = utc_now,
+) -> HeartbeatEvaluation:
+    """Evaluate whether a persisted health assessment has expired.
+
+    - ``heartbeat_age < -max_future_skew_seconds`` -> expired (``heartbeat_expired``)
+    - ``heartbeat_age <= max_heartbeat_age_seconds`` -> active (``ok``)
+    - ``heartbeat_age > max_heartbeat_age_seconds`` -> expired (``heartbeat_expired``)
+    """
+    assessed_at = ensure_utc(clock(), field_name="assessed_at")
+    checked_utc = ensure_utc(checked_at, field_name="checked_at")
+    age_seconds = (assessed_at - checked_utc).total_seconds()
+
+    if age_seconds < -policy.max_future_skew_seconds:
+        return HeartbeatEvaluation(
+            expired=True,
+            heartbeat_age_seconds=age_seconds,
+            reason_code=ReasonCode.HEARTBEAT_EXPIRED.value,
+            detail=(
+                f"heartbeat timestamp is {-age_seconds:.3f}s in the future "
+                f"(allowed skew {policy.max_future_skew_seconds:.3f}s)"
+            ),
+            policy_version=policy.policy_version,
+            assessed_at=assessed_at,
+        )
+
+    if age_seconds <= policy.max_heartbeat_age_seconds:
+        return HeartbeatEvaluation(
+            expired=False,
+            heartbeat_age_seconds=age_seconds,
+            reason_code=ReasonCode.OK.value,
+            detail=f"heartbeat age {age_seconds:.3f}s within {policy.max_heartbeat_age_seconds:.3f}s limit",
+            policy_version=policy.policy_version,
+            assessed_at=assessed_at,
+        )
+
+    return HeartbeatEvaluation(
+        expired=True,
+        heartbeat_age_seconds=age_seconds,
+        reason_code=ReasonCode.HEARTBEAT_EXPIRED.value,
+        detail=(
+            f"heartbeat age {age_seconds:.3f}s exceeds "
+            f"{policy.max_heartbeat_age_seconds:.3f}s limit"
+        ),
+        policy_version=policy.policy_version,
+        assessed_at=assessed_at,
+    )
+
+
+def apply_heartbeat_expiry(
+    health: InstrumentHealth,
+    policy: HeartbeatPolicy,
+    *,
+    clock: UtcClock = utc_now,
+) -> InstrumentHealth:
+    """Project an ``InstrumentHealth`` snapshot under a ``HeartbeatPolicy``.
+
+    If ``health.checked_at`` is within the heartbeat TTL, returns ``health``
+    unchanged. If expired, returns a new frozen ``InstrumentHealth`` whose
+    availability, freshness, and integrity are degraded to ``UNKNOWN`` with
+    ``ReasonCode.HEARTBEAT_EXPIRED``, while preserving original forensic
+    timestamps (``checked_at``, ``last_observation_at``, ``last_success_at``).
+    """
+    evaluation = evaluate_heartbeat(health.checked_at, policy, clock=clock)
+    if not evaluation.expired:
+        return health
+
+    reasons = tuple(dict.fromkeys((*health.reasons, ReasonCode.HEARTBEAT_EXPIRED.value)))
+    return InstrumentHealth(
+        instrument_id=health.instrument_id,
+        source=health.source,
+        stage=health.stage,
+        checked_at=health.checked_at,
+        last_observation_at=health.last_observation_at,
+        last_success_at=health.last_success_at,
+        availability=Availability.UNKNOWN,
+        freshness=Freshness.UNKNOWN,
+        integrity=Integrity.UNKNOWN,
+        attempts=health.attempts,
+        latency_ms=health.latency_ms,
+        error_code=ReasonCode.HEARTBEAT_EXPIRED.value,
+        detail=health.detail or evaluation.detail,
+        policy_version=health.policy_version,
+        reasons=reasons,
+    )
+
+
 def compose_instrument_health(
     *,
     instrument_id: str,
     source: str,
-    stage: str,
+    stage: PipelineStage | str,
     availability: Availability,
     checked_at: datetime,
     freshness_eval: FreshnessEvaluation | None = None,

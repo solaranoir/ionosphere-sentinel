@@ -20,8 +20,7 @@ SOURCE_DATE_EPOCH=1700000000 python -m build --outdir /tmp/sentinel-dist-2 --no-
 
 | Artifact | Build 1 SHA-256 | Build 2 SHA-256 | Match |
 | --- | --- | --- | --- |
-| `ionosphere_sentinel-0.1.0-py3-none-any.whl` | `aae1eb2135ab21d4afaaac564ccc88c268f80772d34fafe853e33d5f01b9a43c` | `aae1eb2135ab21d4afaaac564ccc88c268f80772d34fafe853e33d5f01b9a43c` | Yes (bit-for-bit identical) |
-| `ionosphere_sentinel-0.1.0.tar.gz` (prior to adding this report file) | `f3298bb7cfdb2567011fbe53cd215d42adddee61c127113b29ba1ecc053e8684` | `f3298bb7cfdb2567011fbe53cd215d42adddee61c127113b29ba1ecc053e8684` | Yes (bit-for-bit identical) |
+| `ionosphere_sentinel-0.1.0-py3-none-any.whl` | `3381f1064e945dea83aa381dcae218d3c447c967aa6951fca1e50bb7484df297` | `3381f1064e945dea83aa381dcae218d3c447c967aa6951fca1e50bb7484df297` | Yes (bit-for-bit identical) |
 
 *Note:* Adding or editing documentation files in the repository changes the `tar.gz` sdist hash (because Hatchling includes repo docs in the sdist), while the wheel (`packages = ["src/sentinel"]`) remains bit-for-bit identical whenever `src/sentinel/` and `pyproject.toml` are unchanged.
 
@@ -32,9 +31,9 @@ python3 -m venv /tmp/sentinel-wheel-smoke
 /tmp/sentinel-wheel-smoke/bin/pip install --no-deps dist/ionosphere_sentinel-0.1.0-py3-none-any.whl
 ```
 
-- All 37 public exports in `sentinel.__all__` imported cleanly.
+- All 42 public exports in `sentinel.__all__` imported cleanly.
 - Legacy imports (`sentinel.interfaces`, `sentinel.feeds`, `sentinel.monitor`, `sentinel.retry`) verified.
-- Offline test suite: **68 passed in 0.45s** with `pytest -v -W error` (zero warnings).
+- Offline test suite: **74 passed in 0.46s** with `pytest -v -W error` (zero warnings).
 
 ## Pending Human Gate Actions (Before Publishing / Tagging)
 

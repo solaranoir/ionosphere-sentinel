@@ -12,6 +12,7 @@ from sentinel.contracts import (
     Freshness,
     InstrumentHealth,
     Integrity,
+    PipelineStage,
     QualityLevel,
     ReasonCode,
     UtcInterval,
@@ -32,7 +33,19 @@ def test_independent_enum_values() -> None:
     assert [e.value for e in Integrity] == ["valid", "invalid", "unknown"]
     assert [e.value for e in Coverage] == ["adequate", "limited", "unknown"]
     assert [e.value for e in QualityLevel] == ["verified", "degraded", "compromised", "unknown"]
+    assert [e.value for e in PipelineStage] == [
+        "connectivity",
+        "transport",
+        "normalization",
+        "commit",
+        "storage_guard",
+        "rollup",
+        "api_delivery",
+    ]
     assert ReasonCode.OK.value == "ok"
+    assert ReasonCode.STORAGE_GUARD_PAUSED.value == "storage_guard_paused"
+    assert ReasonCode.HEARTBEAT_EXPIRED.value == "heartbeat_expired"
+    assert ReasonCode.QUIET_STREAM.value == "quiet_stream"
 
 
 def test_ensure_utc_normalizes_aware_and_rejects_naive() -> None:

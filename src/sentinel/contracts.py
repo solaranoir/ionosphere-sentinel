@@ -74,6 +74,18 @@ class QualityLevel(StrEnum):
     UNKNOWN = "unknown"
 
 
+class PipelineStage(StrEnum):
+    """Canonical pipeline stages for structured health observations."""
+
+    CONNECTIVITY = "connectivity"
+    TRANSPORT = "transport"
+    NORMALIZATION = "normalization"
+    COMMIT = "commit"
+    STORAGE_GUARD = "storage_guard"
+    ROLLUP = "rollup"
+    API_DELIVERY = "api_delivery"
+
+
 class ReasonCode(StrEnum):
     """Stable machine-readable reason codes for structured health outcomes."""
 
@@ -86,6 +98,9 @@ class ReasonCode(StrEnum):
     STALE_OBSERVATION = "stale_observation"
     INVALID_PAYLOAD = "invalid_payload"
     VALIDATION_ABSENT = "validation_absent"
+    STORAGE_GUARD_PAUSED = "storage_guard_paused"
+    HEARTBEAT_EXPIRED = "heartbeat_expired"
+    QUIET_STREAM = "quiet_stream"
     UNKNOWN = "unknown"
 
 
@@ -121,7 +136,7 @@ class InstrumentHealth:
 
     instrument_id: str
     source: str
-    stage: str
+    stage: PipelineStage | str
     checked_at: datetime
     last_observation_at: datetime | None = None
     last_success_at: datetime | None = None
