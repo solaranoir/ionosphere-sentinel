@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install package with dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]" build
+
+      - name: Run deterministic offline test suite
+        run: pytest -v -m "not live"
+
+      - name: Build sdist and wheel with Hatchling
+        run: python -m build
+
+      - name: Verify clean-environment wheel install and zero runtime dependencies
+        run: |
+          python -m venv /tmp/wheel-smoke
+          /tmp/wheel-smoke/bin/pip install --no-deps dist/*.whl
+          /tmp/wheel-smoke/bin/python -c "
+          import sentinel
+          from sentinel.interfaces import FeedUnavailable, HealthChecker, HealthResult, Status
+          from sentinel.feeds import IonosondeFeed, SolarWindFeed, SunspotFeed
+          from sentinel.monitor import HealthReport, default_feeds, run_health_checks
+          from sentinel.retry import RetryPolicy, check_with_retry
+          from sentinel.contracts import Availability, Freshness, Integrity, InstrumentHealth, UtcInterval
+          from sentinel.evaluators import FreshnessPolicy, IntegrityEvidence, evaluate_freshness, evaluate_integrity
+          from sentinel.simulation import ScriptedHealthChecker
+          assert sentinel.__all__, 'Expected non-empty sentinel.__all__'
+          print('Clean wheel import smoke test passed:', len(sentinel.__all__), 'exports')
+          "
